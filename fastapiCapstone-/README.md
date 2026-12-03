@@ -93,7 +93,7 @@ pytest tests/ -v --log-level=INFO
 - `GET /alerts` - List all alerts (created when device goes online→offline)
 - `GET /alerts/{alert_id}` - Get alert details
 
-Device types are `router`, `switch`, or `server`; IP addresses must be IPv4.
+Device types are `router`, `switch`, or `server`; IP addresses must be IPv4. Device names are trimmed and must not be blank. For local React development, CORS allows `http://localhost:5173` and `http://127.0.0.1:5173`; other browser origins are not allowed.
 
 ## Structured Logging
 

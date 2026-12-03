@@ -231,12 +231,69 @@ def test_device_duplicate_registration_logged_as_warning(client, caplog):
     # Try to register again
     response2 = client.post("/devices", json=device_data)
     assert response2.status_code == 409
+    assert response2.json() == {"detail": "Device 'RTR-DUP-001' already exists"}
 
     logs = parse_logs_from_caplog(caplog.records)
 
     # Should have warning-level event for conflict
     warning_logs = [log for log in logs if log.get("level") == "warning"]
     assert len(warning_logs) > 0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("name", ""),
+        ("name", "   "),
+        ("device_type", "firewall"),
+        ("ip_address", "2001:db8::1"),
+    ],
+)
+def test_device_registration_rejects_invalid_fields(client, field, value):
+    device_data = {
+        "device_id": "RTR-VALIDATION-001",
+        "name": "Test Router",
+        "device_type": "router",
+        "ip_address": "192.168.1.100",
+    }
+
+    response = client.post("/devices", json={**device_data, field: value})
+
+    assert response.status_code == 422
+    assert any(error["loc"][-1] == field for error in response.json()["detail"])
+
+
+def test_device_registration_is_available_to_local_vite_dashboard(client):
+    origin = "http://localhost:5173"
+    preflight = client.options(
+        "/devices",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-request-id",
+        },
+    )
+
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == origin
+    assert preflight.headers["x-request-id"]
+    assert "x-request-id" in preflight.headers["access-control-allow-headers"].lower()
+
+    response = client.post(
+        "/devices",
+        headers={"Origin": origin, "X-Request-ID": "dashboard-request-123"},
+        json={
+            "device_id": "RTR-CORS-001",
+            "name": "Dashboard Router",
+            "device_type": "router",
+            "ip_address": "192.168.1.101",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.headers["access-control-allow-origin"] == origin
+    assert response.headers["x-request-id"] == "dashboard-request-123"
+    assert "X-Request-ID" in response.headers["access-control-expose-headers"]
 
 
 # Device Status and Alert Workflow Tests
