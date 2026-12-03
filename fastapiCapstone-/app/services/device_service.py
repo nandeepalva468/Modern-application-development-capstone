@@ -15,6 +15,8 @@ from app.repositories.contracts import DeviceRepository
 
 logger = structlog.get_logger(__name__)
 
+DEFAULT_PAGE_SIZE = 50
+
 
 class DeviceAlreadyExistsError(Exception):
 	pass
@@ -43,8 +45,24 @@ class DeviceService:
 		logger.info("device_registered", device_id=device.device_id)
 		return result
 
-	def list(self) -> list[DeviceResponse]:
-		return self._repository.list_devices()
+	def list(
+		self,
+		status: DeviceStatus | None = None,
+		device_type: DeviceType | None = None,
+		search: str | None = None,
+		limit: int | None = None,
+		offset: int = 0,
+	) -> list[DeviceResponse]:
+		# If offset is provided but limit is not, use DEFAULT_PAGE_SIZE
+		if offset > 0 and limit is None:
+			limit = DEFAULT_PAGE_SIZE
+		return self._repository.list_devices(
+			status=status,
+			device_type=device_type,
+			search=search,
+			limit=limit,
+			offset=offset,
+		)
 
 	def get_device_summary(self) -> DeviceSummary:
 		devices = self._repository.list_devices()

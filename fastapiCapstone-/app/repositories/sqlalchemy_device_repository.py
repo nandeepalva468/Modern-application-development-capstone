@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import AlertRow, DeviceRow
-from app.models import AlertResponse, DeviceResponse, DeviceStatus, StatusUpdate
+from app.models import AlertResponse, DeviceResponse, DeviceStatus, DeviceType, StatusUpdate
 
 
 class SQLAlchemyDeviceRepository:
@@ -19,8 +19,42 @@ class SQLAlchemyDeviceRepository:
 		))
 		return device.model_copy(deep=True)
 
-	def list_devices(self) -> list[DeviceResponse]:
-		rows = self._session.scalars(select(DeviceRow)).all()
+	def list_devices(
+		self,
+		status: DeviceStatus | None = None,
+		device_type: DeviceType | None = None,
+		search: str | None = None,
+		limit: int | None = None,
+		offset: int = 0,
+	) -> list[DeviceResponse]:
+		query = select(DeviceRow)
+		
+		if status is not None:
+			query = query.where(DeviceRow.status == status)
+		
+		if device_type is not None:
+			query = query.where(DeviceRow.device_type == device_type)
+		
+		if search is not None:
+			search_pattern = f"%{search}%"
+			query = query.where(
+				(DeviceRow.device_id.ilike(search_pattern)) |
+				(DeviceRow.name.ilike(search_pattern)) |
+				(DeviceRow.ip_address.ilike(search_pattern))
+			)
+		
+		# Sort by device_id before pagination
+		query = query.order_by(DeviceRow.device_id)
+		
+		# Apply offset
+		if offset > 0:
+			query = query.offset(offset)
+		
+		# Apply limit
+		if limit is not None:
+			query = query.limit(limit)
+		
+		rows = self._session.scalars(query).all()
 		return [DeviceResponse.model_validate(row, from_attributes=True) for row in rows]
 
 	def get_device(self, device_id: str) -> DeviceResponse | None:

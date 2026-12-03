@@ -1,8 +1,8 @@
 import structlog
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.dependencies import get_device_service
-from app.models import DeviceCreate, DeviceResponse, DeviceSummary, StatusUpdate
+from app.models import DeviceCreate, DeviceResponse, DeviceSummary, DeviceStatus, DeviceType, StatusUpdate
 from app.services.device_service import DeviceService
 from app.services.probe import simulate_device_probe
 
@@ -27,9 +27,20 @@ def register_device(
 
 @router.get("", response_model=list[DeviceResponse])
 def list_devices(
+	status: DeviceStatus | None = Query(None, description="Filter by device status"),
+	device_type: DeviceType | None = Query(None, description="Filter by device type"),
+	search: str | None = Query(None, description="Search in device_id, name, or ip_address"),
+	limit: int | None = Query(None, ge=1, le=100, description="Limit results (1-100)"),
+	offset: int = Query(0, ge=0, description="Offset for pagination"),
 	service: DeviceService = Depends(get_device_service),
 ) -> list[DeviceResponse]:
-	return service.list()
+	return service.list(
+		status=status,
+		device_type=device_type,
+		search=search,
+		limit=limit,
+		offset=offset,
+	)
 
 
 @router.get("/summary", response_model=DeviceSummary)
