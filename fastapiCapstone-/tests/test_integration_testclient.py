@@ -12,6 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import Base, get_session
+from app.db.models import DeviceRow
 from app.main import app
 
 
@@ -62,6 +63,119 @@ def parse_logs_from_caplog(caplog_records):
             except json.JSONDecodeError:
                 pass
     return logs
+
+
+@pytest.mark.parametrize(
+    ("params", "expected_ids"),
+    [
+        ({}, ["alpha", "beta", "gamma", "zeta"]),
+        ({"search": "ALP"}, ["alpha"]),
+        ({"search": "OFFICE"}, ["alpha", "zeta"]),
+        ({"search": "192.0.2.3"}, ["gamma"]),
+        ({"status": "online"}, ["alpha", "gamma"]),
+        ({"status": "offline"}, ["beta", "zeta"]),
+        ({"device_type": "router"}, ["alpha", "zeta"]),
+        ({"device_type": "switch"}, ["beta"]),
+        ({"device_type": "server"}, ["gamma"]),
+        (
+            {"search": "office", "status": "offline", "device_type": "router"},
+            ["zeta"],
+        ),
+        (
+            {"search": "office", "status": "online", "device_type": "switch"},
+            [],
+        ),
+        ({"search": "missing-device"}, []),
+        ({"search": ""}, ["alpha", "beta", "gamma", "zeta"]),
+        ({"limit": 2, "offset": 1}, ["beta", "gamma"]),
+        ({"device_type": "router", "limit": 1, "offset": 1}, ["zeta"]),
+        ({"offset": 99}, []),
+    ],
+)
+def test_device_search_and_filters(client, temp_db, caplog, params, expected_ids):
+    with Session(temp_db) as session:
+        session.add_all([
+            DeviceRow(
+                device_id=device_id,
+                name=name,
+                device_type=device_type,
+                ip_address=ip_address,
+                status=status,
+            )
+            for device_id, name, device_type, ip_address, status in [
+                ("zeta", "Office edge", "router", "192.0.2.4", "offline"),
+                ("gamma", "Application host", "server", "192.0.2.3", "online"),
+                ("beta", "Access layer", "switch", "192.0.2.2", "offline"),
+                ("alpha", "Office gateway", "router", "192.0.2.1", "online"),
+            ]
+        ])
+        session.commit()
+
+    response = client.get(
+        "/devices", params=params, headers={"X-Request-ID": "filter-test"}
+    )
+
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "filter-test"
+    devices = response.json()
+    assert isinstance(devices, list)
+    assert [device["device_id"] for device in devices] == expected_ids
+    assert all(
+        set(device) == {"device_id", "name", "device_type", "ip_address", "status"}
+        for device in devices
+    )
+    completed = [
+        log for log in parse_logs_from_caplog(caplog.records)
+        if log.get("event") == "request_completed"
+    ]
+    assert len(completed) == 1
+    assert completed[0]["request_id"] == "filter-test"
+    assert completed[0]["status_code"] == 200
+
+
+def test_device_offset_without_limit_preserves_default_page_size(client, temp_db):
+    with Session(temp_db) as session:
+        session.add_all([
+            DeviceRow(
+                device_id=f"device-{index:02}",
+                name=f"Device {index}",
+                device_type="server",
+                ip_address=f"192.0.2.{index + 1}",
+                status="online",
+            )
+            for index in reversed(range(53))
+        ])
+        session.commit()
+
+    unpaged = client.get("/devices")
+    assert unpaged.status_code == 200
+    assert len(unpaged.json()) == 53
+
+    page = client.get("/devices", params={"offset": 1})
+    assert page.status_code == 200
+    assert [device["device_id"] for device in page.json()] == [
+        f"device-{index:02}" for index in range(1, 51)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("status", "unknown"),
+        ("device_type", "firewall"),
+        ("limit", 0),
+        ("limit", 101),
+        ("offset", -1),
+    ],
+)
+def test_device_list_rejects_invalid_query_parameters(client, field, value):
+    response = client.get("/devices", params={field: value})
+
+    assert response.status_code == 422
+    assert any(
+        error["loc"] == ["query", field] and error["msg"]
+        for error in response.json()["detail"]
+    )
 
 
 # Request ID Tests

@@ -95,6 +95,33 @@ pytest tests/ -v --log-level=INFO
 
 Device types are `router`, `switch`, or `server`; IP addresses must be IPv4. Device names are trimmed and must not be blank. For local React development, CORS allows `http://localhost:5173` and `http://127.0.0.1:5173`; other browser origins are not allowed.
 
+### Device search and filtering
+
+`GET /devices` accepts these optional query parameters:
+
+| Parameter | Behavior |
+| --- | --- |
+| `search` | Case-insensitive partial match across `device_id`, `name`, or `ip_address`. Uses SQL LIKE semantics (`%` and `_` are wildcards); an empty string matches all devices. |
+| `status` | Exact match: `online` or `offline`. |
+| `device_type` | Exact match: `router`, `switch`, or `server`. |
+| `limit` | Integer from 1 to 100. Without a limit or positive offset, returns all matches. |
+| `offset` | Nonnegative integer, default 0. A positive offset without a limit uses a page size of 50. |
+
+Search and filters are combined with AND. Results are ordered by `device_id`
+ascending before applying offset and limit. Successful responses remain JSON
+arrays (`200`), including `[]` for no matches. Invalid filter values or pagination
+bounds return `422` with field-specific validation details.
+
+Examples:
+
+```text
+GET /devices?search=cisco
+GET /devices?status=offline
+GET /devices?device_type=switch
+GET /devices?search=Branch&status=offline&device_type=router
+GET /devices?status=online&limit=10&offset=0
+```
+
 ## Structured Logging
 
 NetPulse uses **structlog** to output structured JSON logs. Each log entry contains standardized fields for easy parsing and correlation.
