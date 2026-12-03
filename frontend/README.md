@@ -41,3 +41,30 @@ With the backend running:
 5. Use Clear filters to restore all devices.
 6. Check the controls and Add Device form at a mobile viewport.
 7. With the API unavailable, confirm an error appears; restore it and use Retry.
+
+## Device and alert analytics
+
+The analytics panels fetch the typed `GET /analytics/devices` response separately
+from inventory. Existing search, filters, registration, and summary cards keep
+their original behavior. Changing inventory filters does not filter analytics.
+Successful registration refreshes both the existing dashboard data and analytics.
+An analytics error has its own Retry analytics action and does not hide inventory.
+
+- `devices_by_type_and_status` supplies the online/offline segments for each
+  Router/Switch/Server bar. Missing status groups represent zero devices.
+  `devices_by_type` supplies totals and the shared chart scale.
+- `total_alerts` supplies the alert total.
+- `repeated_alert_devices.length` supplies the repeated-device count; its
+  `name`, `device_id`, and `alert_count` values populate the repeated-alert table.
+- `latest_alerts` supplies the cards in backend order, displaying device ID,
+  message, and timestamp. Timestamps are shown in local time with a timezone label;
+  naive legacy timestamps are interpreted as UTC, matching backend semantics.
+- Loading, no-device, no-repeated-alert, no-latest-alert, and error states use
+  actual request state and response values. No chart library is required.
+
+For manual validation, compare bar counts and alert metrics with
+`http://127.0.0.1:8000/analytics/devices`, check latest-alert cards and the repeated
+table (or its empty state), and confirm inventory filters leave analytics unchanged.
+Check both panels at desktop and mobile widths. Use isolated mocked responses to
+exercise empty/error states or successful-registration refresh without writing
+to the existing SQLite database.

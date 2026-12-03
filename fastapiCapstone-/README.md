@@ -93,6 +93,82 @@ pytest tests/ -v --log-level=INFO
 - `GET /alerts` - List all alerts (created when device goes online→offline)
 - `GET /alerts/{alert_id}` - Get alert details
 
+### Hands-on 7: safe demo alerts, JOIN and HAVING
+
+The actual tables are `devices(device_id, name, device_type, ip_address, status)`
+and `alerts(id, device_id, message, timestamp)`. The analytics repository joins
+`alerts.device_id = devices.device_id` explicitly; SQLite has no declared foreign
+key and the ORM has no `relationship()`. Being offline alone does not create an
+alert: the normal application creates one on an online-to-offline transition.
+
+Run from this backend directory using the existing Python environment:
+
+```bash
+# macOS/Linux; choose EXISTING router, switch and server IDs, in that order.
+venv/bin/python -m scripts.seed_demo_alerts seed \
+  --devices branch-router-02 cisco-edge-switch-01 app-server-01
+
+# Repeat the identical command: inserted_ids is empty; existing_ids has four IDs.
+venv/bin/python -m scripts.seed_demo_alerts seed \
+  --devices branch-router-02 cisco-edge-switch-01 app-server-01
+
+# Reversible cleanup: deletes ONLY the four exact reserved demo messages.
+venv/bin/python -m scripts.seed_demo_alerts cleanup
+
+venv/bin/python -m pytest -q
+```
+
+With an activated environment, use `python` instead of `venv/bin/python`, including
+on Windows. `--db PATH` overrides the database; its default is this backend's
+`netpulse.db`, independent of the shell working directory. `--backup-dir PATH`
+overrides the default ignored `backups/` directory.
+
+Every invocation checks the existing schema, takes a consistent SQLite online
+backup with a unique filename, checks backup integrity, and only then starts a
+write transaction. The JSON result prints the backup path and inserted, existing,
+or deleted alert IDs. Missing databases/tables are never created. Invalid targets,
+conflicting markers, or backup failures stop with an error and no record changes.
+
+The four full messages in `scripts/seed_demo_alerts.py:DEMO_MESSAGES` are reserved
+for this seed. They are visibly marked `[DEMO NetPulse Hands-on 7: n/4]`. The router
+receives two events and the switch/server receive one each. Existing demo IDs,
+timestamps, and messages are retained on repeat runs. Concurrent seed checks are
+serialized; no index or schema change is needed. Cleanup matches the four complete
+messages, not a broad `DEMO` prefix, and never modifies device rows or other alerts.
+To change target devices, clean up first, then seed with the new IDs.
+
+Validate `GET /analytics/devices` in Swagger and reload the dashboard:
+
+- INNER JOIN associates each demo alert with its actual device name.
+- LEFT OUTER JOIN plus `COUNT(alerts.id)` includes devices with no alerts as zero.
+- GROUP BY counts alerts for each device without multiplying device summary totals.
+- HAVING `COUNT(alerts.id) >= 2` selects the router with two demo alerts (and any
+  other devices already having repeated alerts).
+- The latest-alert subquery returns one newest event per existing device with
+  alerts; timestamps are ordered as instants, with higher alert ID breaking ties.
+
+There are **four new demo alerts**, not necessarily four total alerts: pre-existing
+alerts remain. Total/online/offline device counts must not change after seeding.
+Use demo cleanup rather than restoring the whole backup to undo this activity;
+restoring a snapshot would discard any legitimate records created afterward.
+
+From the repository root, after reviewing changes and passing validation:
+
+```bash
+git diff --check
+# Stage reviewed Hands-on 7 source files explicitly, then commit with attribution.
+git commit -m "capstone 7 completed" \
+  -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+git tag -a hands-on-07-completed -m "NetPulse Hands-on 7 validated"
+git archive --format=zip --prefix=NetPulse_HandsOn07/ \
+  --output=NetPulse_HandsOn07_Source.zip hands-on-07-completed
+```
+
+The root `.gitattributes` excludes local databases, secrets/configuration,
+dependencies, caches, backups and build outputs from `git archive`, including
+previously tracked Python bytecode. The safe `.env.example` remains included.
+The ZIP contains committed source only; backups and evidence stay local.
+
 Device types are `router`, `switch`, or `server`; IP addresses must be IPv4. Device names are trimmed and must not be blank. For local React development, CORS allows `http://localhost:5173` and `http://127.0.0.1:5173`; other browser origins are not allowed.
 
 ### Device search and filtering
@@ -121,6 +197,82 @@ GET /devices?device_type=switch
 GET /devices?search=Branch&status=offline&device_type=router
 GET /devices?status=online&limit=10&offset=0
 ```
+
+### Read-only device analytics
+
+`GET /analytics/devices` returns `200` with global device and alert analytics.
+It uses the same scoped SQLite session, structured request logging, and
+`X-Request-ID` middleware as existing endpoints. It does not update records.
+
+The actual tables are:
+
+- `devices(device_id, name, device_type, ip_address, status)`, with `device_id`
+  as the primary key.
+- `alerts(id, device_id, message, timestamp)`, with `id` as the primary key.
+  `timestamp` is stored as ISO datetime text by `AlertTimestamp`.
+
+There is no declared foreign key or ORM relationship; queries explicitly join
+`alerts.device_id = devices.device_id`.
+
+Response semantics:
+
+- Device totals are derived from SQL `COUNT` / `GROUP BY device_type, status`,
+  independently of alert joins to avoid counting a device more than once.
+- `devices_by_type` always includes router, switch, and server, including zero
+  counts. `devices_by_type_and_status` lists only groups that exist, sorted by
+  device type and status.
+- `total_alerts` counts every alert, including any legacy orphan alerts.
+- `alert_counts_per_device` uses a LEFT OUTER JOIN and `COUNT(alerts.id)` so
+  devices with no alerts have count 0. Results are ordered by device ID.
+- `repeated_alert_devices` uses an INNER JOIN, GROUP BY, and `HAVING COUNT >= 2`.
+  Results are ordered by alert count descending, then device ID.
+- `latest_alerts` returns one latest alert for each existing device with alerts,
+  newest first. A correlated NOT EXISTS subquery uses AND/OR conditions to
+  eliminate older alerts. SQLite `julianday(timestamp)` compares timestamps in
+  UTC (naive legacy timestamps are treated as UTC); equal values at SQLite's
+  millisecond precision are resolved by larger alert ID. Original timestamp
+  values remain unchanged in the response.
+- Orphans are excluded from the joined device lists. Empty databases return
+  zero totals and empty lists. Devices without alerts are omitted from
+  `latest_alerts` and `repeated_alert_devices`, not from the per-device counts.
+
+Example response for one offline router with two alerts:
+
+```json
+{
+  "total_devices": 1,
+  "online_count": 0,
+  "offline_count": 1,
+  "devices_by_type": {"router": 1, "switch": 0, "server": 0},
+  "devices_by_type_and_status": [
+    {"device_type": "router", "status": "offline", "count": 1}
+  ],
+  "total_alerts": 2,
+  "alert_counts_per_device": [
+    {"device_id": "router-01", "name": "Main Router", "alert_count": 2}
+  ],
+  "repeated_alert_devices": [
+    {"device_id": "router-01", "name": "Main Router", "alert_count": 2}
+  ],
+  "latest_alerts": [
+    {
+      "id": 2,
+      "device_id": "router-01",
+      "message": "Device router-01 went offline.",
+      "timestamp": "2026-12-01T09:00:00Z"
+    }
+  ]
+}
+```
+
+`EXPLAIN QUERY PLAN` on the existing 22-device / 4-alert database showed device
+and alert scans for aggregate queries, a temporary B-tree for grouping/sorting,
+use of the existing device primary-key index for INNER JOINs, and an automatic
+covering index on `alerts.device_id` for the LEFT JOIN. The latest-alert query
+uses a correlated scalar subquery that scans candidate alerts. No permanent
+index was added: the current data volume does not justify a schema change.
+Revisit an alert-device/time index and the latest-alert strategy if alert volume
+grows; these read-only queries currently prioritize the existing schema.
 
 ## Structured Logging
 

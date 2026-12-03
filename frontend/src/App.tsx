@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ApiError,
+  DEVICE_TYPES,
   createDevice,
   getDeviceSummary,
   getDevices,
 } from './api'
+import AnalyticsPanels from './AnalyticsPanels'
 import type {
   CreateDevicePayload,
   Device,
@@ -34,8 +36,6 @@ const EMPTY_SUMMARY: DeviceSummary = {
   offline_count: 0,
   device_types: [],
 }
-
-const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'server']
 
 async function loadDashboardData(filters: DeviceFilters): Promise<[Device[], DeviceSummary]> {
   return Promise.all([getDevices(filters), getDeviceSummary()])
@@ -426,6 +426,8 @@ function App() {
             </div>
           )}
         </section>
+
+        <AnalyticsPanels key={refreshVersion} />
 
         <footer className="dashboard-footer">
           NetPulse <span aria-hidden="true">·</span> Network device management

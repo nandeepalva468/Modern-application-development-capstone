@@ -1,6 +1,8 @@
 export type DeviceType = 'router' | 'switch' | 'server'
 export type DeviceStatus = 'online' | 'offline'
 
+export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'server']
+
 export interface Device {
   device_id: string
   name: string
@@ -14,6 +16,37 @@ export interface DeviceSummary {
   online_count: number
   offline_count: number
   device_types: DeviceType[]
+}
+
+export interface DeviceGroupCount {
+  device_type: DeviceType
+  status: DeviceStatus
+  count: number
+}
+
+export interface DeviceAlertCount {
+  device_id: string
+  name: string
+  alert_count: number
+}
+
+export interface AnalyticsAlert {
+  id: number
+  device_id: string
+  message: string
+  timestamp: string
+}
+
+export interface DeviceAnalytics {
+  total_devices: number
+  online_count: number
+  offline_count: number
+  devices_by_type: Record<DeviceType, number>
+  devices_by_type_and_status: DeviceGroupCount[]
+  total_alerts: number
+  alert_counts_per_device: DeviceAlertCount[]
+  repeated_alert_devices: DeviceAlertCount[]
+  latest_alerts: AnalyticsAlert[]
 }
 
 export interface CreateDevicePayload {
@@ -124,6 +157,10 @@ export function getDevices(filters: DeviceFilters = {}): Promise<Device[]> {
 
 export function getDeviceSummary(): Promise<DeviceSummary> {
   return request<DeviceSummary>('/devices/summary')
+}
+
+export function getDeviceAnalytics(): Promise<DeviceAnalytics> {
+  return request<DeviceAnalytics>('/analytics/devices')
 }
 
 export function createDevice(payload: CreateDevicePayload): Promise<Device> {

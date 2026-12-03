@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 netpulse.db
 netpulse.db-*
+fastapiCapstone-/backups/
+/NetPulse_HandsOn07_Source.zip

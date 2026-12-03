@@ -1,6 +1,10 @@
 from typing import Protocol
 
-from app.models import AlertResponse, DeviceResponse, DeviceStatus, DeviceType, StatusUpdate
+from app.models import AlertResponse, DeviceAnalytics, DeviceResponse, DeviceStatus, DeviceType, StatusUpdate
+
+
+class AnalyticsRepository(Protocol):
+	def get_device_analytics(self) -> DeviceAnalytics: ...
 
 
 class DeviceRepository(Protocol):

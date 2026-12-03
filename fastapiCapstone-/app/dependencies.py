@@ -2,7 +2,8 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.db.database import get_session
-from app.repositories.contracts import DeviceRepository
+from app.repositories.contracts import AnalyticsRepository, DeviceRepository
+from app.repositories.sqlalchemy_analytics_repository import SQLAlchemyAnalyticsRepository
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import DeviceService
 
@@ -17,3 +18,9 @@ def get_device_service(
 	repository: DeviceRepository = Depends(get_device_repository),
 ) -> DeviceService:
 	return DeviceService(repository)
+
+
+def get_analytics_repository(
+	session: Session = Depends(get_session, scope="function"),
+) -> AnalyticsRepository:
+	return SQLAlchemyAnalyticsRepository(session)
