@@ -9,7 +9,55 @@ NetPulse is a FastAPI-based Device Management and Monitoring API with comprehens
 - **Structured Logging**: JSON-formatted logs with request tracing and sensitive field redaction
 - **Request Tracing**: Request ID tracking across all API calls for end-to-end tracing
 - **Alert Management**: Automatic alert generation for device state transitions
-- **Comprehensive Testing**: 46+ integration and unit tests with 100% pass rate
+- **Comprehensive Testing**: Backend suite currently has 104 passing tests
+
+## Authentication and authorization
+
+`POST /auth/login` checks Argon2 password hashes and returns a 30-minute HS256
+bearer token. `GET /auth/me` returns the authenticated user's profile without
+the stored password hash. Tokens require a subject, issue time, and expiration;
+each request checks that the account is active, that the token matches the
+account's current password hash, and reads its current role from SQLite.
+Tokens issued before account-bound token validation was added must sign in
+again. Authentication failures are generic 401 responses; non-admin writes
+return 403.
+
+No users are seeded or created automatically. Provision the first admin through
+a trusted administrative process before using the protected API; there is no
+public registration endpoint. Once signed in, an admin can create and delete
+users and change their admin/viewer roles from **Manage users**. A generated initial
+password is displayed only once; share it securely before dismissing it or
+leaving the page. Password reset is not currently available. Admins cannot
+remove their own admin role or delete their own account. Deletion is permanent,
+requires confirmation in the dashboard, and invalidates the deleted user's
+tokens, including if the username is later reused.
+
+On startup, if no `JWT_SECRET_KEY` is configured, a strong random key is
+generated and saved in `fastapiCapstone-/.env` with owner-only permissions.
+The `.env` file is ignored by Git. `.env.example` contains placeholders, not a
+usable key. Set `CORS_ORIGINS` to a comma-separated list of exact frontend
+origins when changing the local Vite defaults.
+
+### React dashboard
+
+Start the API, then run the frontend from the repository root:
+
+```bash
+cd ../frontend
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+The Vite app calls the backend directly using `VITE_API_BASE_URL` (default
+`http://127.0.0.1:8000`) and the API's root routes; there is no proxy prefix.
+The backend's local CORS origins include both `http://localhost:5173` and
+`http://127.0.0.1:5173`. Sign-in is available only for accounts provisioned
+through a trusted process. The JWT and profile remain in memory for the active
+page session only; logout clears them and the dashboard state. Admin accounts
+see device registration and status controls, while viewers have read-only
+controls. Admins also have access to user management. The API remains the
+authorization boundary.
 
 ## Running NetPulse
 
@@ -47,13 +95,16 @@ python -m uvicorn app.main:app --reload
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-The app creates a local SQLite database (`netpulse.db`) on startup. Devices and alerts persist across restarts.
+The app creates a local SQLite database (`netpulse.db`) on startup. Devices and
+alerts persist across restarts. Configure a production signing secret and CORS
+origins through the deployment environment, and deploy behind HTTPS and
+appropriate request-rate controls.
 
 ### Running Tests
 
 ```bash
 # Run all tests
-pytest tests/ -v
+python -m pytest -q
 
 # Run only integration tests
 pytest tests/test_integration_testclient.py -v
@@ -64,8 +115,27 @@ pytest tests/ -v --log-level=INFO
 
 ## API Endpoints
 
+### Authentication
+- `POST /auth/login` - Exchange username/password for an access token
+- `GET /auth/me` - Return the current user's safe profile (authentication required)
+
 ### Health
 - `GET /health` - Check API health status → `{"status": "ok"}`
+
+### Route access
+
+| Access | Routes |
+| --- | --- |
+| Public | `POST /auth/login`, `GET /health`, `/docs`, `/redoc`, `/openapi.json` |
+| Active user (viewer or admin) | `GET /auth/me`; `GET /devices`, `/devices/summary`, `/devices/{device_id}`, `/devices/{device_id}/probe`; `GET /alerts`; `GET /analytics/devices` |
+| Admin only | `POST /devices`; `PATCH /devices/{device_id}/status`; `GET /users`, `POST /users`, `PATCH /users/{user_id}/role`, `DELETE /users/{user_id}` |
+
+### User management
+
+- `GET /users` — list safe user profiles (admin only)
+- `POST /users` — create an active user using `{"username": "...", "role": "viewer"}` or role `admin` (admin only). The response contains the generated initial `password` once and is marked `Cache-Control: no-store`; it never includes a password hash.
+- `PATCH /users/{user_id}/role` — set `{"role": "admin"}` or `{"role": "viewer"}` (admin only). A user cannot remove their own admin role; role changes are enforced on the target's next request, including for existing tokens.
+- `DELETE /users/{user_id}` — permanently delete another user (admin only). Returns 409 for self-deletion and 404 for a missing user; the deleted user's existing tokens can no longer be used.
 
 ### Devices
 - `GET /devices` - List all devices
@@ -91,7 +161,6 @@ pytest tests/ -v --log-level=INFO
 
 ### Alerts
 - `GET /alerts` - List all alerts (created when device goes online→offline)
-- `GET /alerts/{alert_id}` - Get alert details
 
 ### Hands-on 7: safe demo alerts, JOIN and HAVING
 
@@ -477,10 +546,14 @@ NetPulse follows strict security practices. When adding features or logging, fol
 
 NetPulse includes a redaction processor that automatically replaces values for these field names (case-insensitive):
 - `password` → `"***"`
+- `hashed_password` → `"***"`
 - `token` → `"***"`
+- `access_token` → `"***"`
+- `refresh_token` → `"***"`
 - `api_key` → `"***"`
 - `authorization` → `"***"`
 - `secret` → `"***"`
+- `jwt_secret_key` → `"***"`
 
 **Important**: This is a last-resort safety net only. **Developers must still avoid logging whole bodies or personal data.** The redaction processor catches accidental includes of these fields but cannot protect against logging entire request bodies or other sensitive structures.
 
@@ -579,31 +652,43 @@ For now, the synchronous architecture is appropriate and maintainable for NetPul
 ```
 fastapiCapstone-/
 ├── app/
-│   ├── main.py                      # FastAPI application & exception handlers
-│   ├── logging_config.py            # Structlog configuration with JSON output
-│   ├── models.py                    # Pydantic request/response schemas
+│   ├── main.py                      # FastAPI application, CORS, and exception handlers
+│   ├── config.py                    # Signing-key and CORS configuration
+│   ├── auth.py                      # Bearer-token and admin dependencies
+│   ├── security.py                  # Argon2 password and JWT helpers
+│   ├── models.py                    # Device and alert Pydantic schemas
+│   ├── schemas.py                   # Login, user-response, and token-response schemas
+│   ├── dependencies.py              # Session, service, and repository dependencies
+│   ├── events.py                    # Offline alert creation
+│   ├── logging_config.py            # Structlog configuration and sensitive-field redaction
 │   ├── db/
 │   │   ├── database.py              # SQLAlchemy engine and session setup
-│   │   └── models.py                # SQLAlchemy ORM models (DeviceRow, AlertRow)
+│   │   └── models.py                # DeviceRow, AlertRow, and UserRow
 │   ├── middleware/
-│   │   └── request_id.py            # Request ID middleware (extract/generate & trace)
+│   │   └── request_id.py            # Request ID middleware and request tracing
+│   ├── repositories/
+│   │   ├── contracts.py              # Repository interfaces
+│   │   ├── sqlalchemy_device_repository.py
+│   │   └── sqlalchemy_analytics_repository.py
 │   ├── routes/
-│   │   ├── devices.py               # Device endpoints with business logging
-│   │   ├── alerts.py                # Alert endpoints
+│   │   ├── devices.py               # Device endpoints
+│   │   ├── alerts.py                # Alert listing
+│   │   ├── analytics.py             # Device analytics
+│   │   ├── auth.py                  # Login and current-user profile
 │   │   └── health.py                # Health check endpoint
 │   ├── services/
-│   │   ├── device_service.py        # Device business logic and alert creation
-│   │   └── device_repository.py     # Device data access
-│   └── alerts/
-│       └── offline_alerts.py        # Alert rules (online→offline triggers alert)
+│   │   ├── device_service.py        # Device business logic
+│   │   └── probe.py                 # Simulated device probe
 ├── tests/
-│   ├── conftest.py                  # Pytest configuration and fixtures
-│   ├── test_integration_testclient.py    # 16 integration tests with TestClient
-│   ├── test_sqlite_api.py           # 30+ SQLite API endpoint tests
-│   └── test_database.py             # Database ORM tests
+│   ├── test_auth.py                 # Isolated authentication and access-control tests
+│   ├── test_database.py             # Database and startup lifecycle tests
+│   ├── test_sqlite_api.py           # SQLite API integration tests
+│   └── test_user_model.py           # User persistence and safe schema tests
 ├── requirements.txt                 # Python dependencies
+├── .env.example                     # Placeholder-only local configuration
 ├── pytest.ini                       # Pytest configuration (log_level=INFO)
 ├── netpulse.db                      # SQLite database (created on first run)
+├── SECURITY_ASSESSMENT.md           # Scoped security assessment
 └── README.md                        # This file
 ```
 
@@ -687,8 +772,8 @@ grep '"level":"warning"' server.log | jq .
 ## Testing
 
 ```bash
-# Full test suite (46+ tests)
-pytest tests/ -v
+# Full test suite (91 tests)
+python -m pytest -q
 
 # Integration tests only (16 tests)
 pytest tests/test_integration_testclient.py -v
@@ -751,7 +836,7 @@ When adding new features:
 Pull requests welcome! Please:
 - Follow safe logging rules (see section above)
 - Add integration tests for new endpoints
-- Ensure all 46+ tests pass: `pytest tests/ -v`
+- Ensure all 91 tests pass: `python -m pytest -q`
 - Document API changes in README.md
 - Use camelCase for JSON keys (following existing schema)
 

@@ -11,8 +11,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import main
 from app.db import database
 from app.db.database import Base
-from app.db.models import AlertRow, DeviceRow
+from app.db.models import AlertRow, DeviceRow, UserRow
 from app.repositories.sqlalchemy_analytics_repository import SQLAlchemyAnalyticsRepository
+from app.security import create_access_token, hash_password
+
+
+_TEST_ADMIN_USERNAME = "analytics-admin"
+_TEST_ADMIN_PASSWORD_HASH = hash_password("analytics-test-password")
+_TEST_ADMIN_HEADERS = {
+	"Authorization": f"Bearer {create_access_token(_TEST_ADMIN_USERNAME, _TEST_ADMIN_PASSWORD_HASH)}",
+}
 
 
 @pytest.fixture
@@ -22,6 +30,13 @@ def analytics_database(tmp_path, monkeypatch):
 		connect_args={"check_same_thread": False},
 	)
 	Base.metadata.create_all(engine)
+	with Session(engine) as session:
+		session.add(UserRow(
+			username=_TEST_ADMIN_USERNAME,
+			hashed_password=_TEST_ADMIN_PASSWORD_HASH,
+			role="admin",
+		))
+		session.commit()
 	monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
 	monkeypatch.setattr(main, "engine", engine)
 	yield engine
@@ -135,7 +150,7 @@ def test_analytics_without_alerts_and_empty_endpoint(analytics_database, with_de
 			))
 			session.commit()
 
-	with TestClient(main.app) as client:
+	with TestClient(main.app, headers=_TEST_ADMIN_HEADERS) as client:
 		response = client.get("/analytics/devices")
 
 	assert response.status_code == 200
@@ -164,7 +179,7 @@ def test_analytics_endpoint_is_read_only_and_traced(populated_analytics, caplog)
 	def record_query(connection, cursor, statement, parameters, context, executemany):
 		statements.append(statement)
 
-	with TestClient(main.app) as client:
+	with TestClient(main.app, headers=_TEST_ADMIN_HEADERS) as client:
 		event.listen(populated_analytics, "before_cursor_execute", record_query)
 		try:
 			response = client.get(

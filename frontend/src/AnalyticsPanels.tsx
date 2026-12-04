@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DEVICE_TYPES, getDeviceAnalytics } from './api'
+import { ApiError, DEVICE_TYPES, getDeviceAnalytics } from './api'
 import type { DeviceAnalytics } from './api'
 import './AnalyticsPanels.css'
 
@@ -15,13 +15,20 @@ function AnalyticsPanels() {
 
   useEffect(() => {
     let active = true
-    void getDeviceAnalytics()
+    const controller = new AbortController()
+    void getDeviceAnalytics(controller.signal)
       .then((data) => {
         if (active) setAnalytics(data)
       })
       .catch((cause: unknown) => {
-        if (active) {
-          setError(cause instanceof Error ? cause.message : 'Unable to load analytics. Please retry.')
+        if (active && !controller.signal.aborted) {
+          setError(
+            cause instanceof ApiError && cause.status === 403
+              ? "You don't have permission to view analytics."
+              : cause instanceof Error
+                ? cause.message
+                : 'Unable to load analytics. Please retry.',
+          )
         }
       })
       .finally(() => {
@@ -29,6 +36,7 @@ function AnalyticsPanels() {
       })
     return () => {
       active = false
+      controller.abort()
     }
   }, [retryVersion])
 

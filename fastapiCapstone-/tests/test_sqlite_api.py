@@ -8,10 +8,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import main
 from app.db import database
-from app.db.database import get_session
+from app.db.database import Base, get_session
+from app.db.models import UserRow
 from app.dependencies import get_device_repository, get_device_service
 from app.repositories.contracts import DeviceRepository
+from app.security import create_access_token, hash_password
 from app.services.device_service import DeviceService
+
+
+TEST_ADMIN_USERNAME = "sqlite-api-admin"
+TEST_ADMIN_PASSWORD_HASH = hash_password("sqlite-api-test-password")
+TEST_ADMIN_TOKEN = create_access_token(TEST_ADMIN_USERNAME, TEST_ADMIN_PASSWORD_HASH)
 
 
 @pytest.fixture
@@ -41,6 +48,14 @@ def api_database(tmp_path, monkeypatch):
 
 	monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine, class_=TrackedSession))
 	monkeypatch.setattr(main, "engine", engine)
+	Base.metadata.create_all(bind=engine)
+	with Session(engine) as session:
+		session.add(UserRow(
+			username=TEST_ADMIN_USERNAME,
+			hashed_password=TEST_ADMIN_PASSWORD_HASH,
+			role="admin",
+		))
+		session.commit()
 	yield events
 	engine.dispose()
 
@@ -67,7 +82,10 @@ async def request(method, path, body=None, events=None):
 		"raw_path": path.encode(),
 		"query_string": b"",
 		"root_path": "",
-		"headers": [(b"content-type", b"application/json")],
+		"headers": [
+			(b"content-type", b"application/json"),
+			(b"authorization", f"Bearer {TEST_ADMIN_TOKEN}".encode()),
+		],
 		"server": ("testserver", 80),
 		"client": ("testclient", 1234),
 	}

@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import main
 from app.db import database
 from app.db.database import Base
-from app.db.models import AlertRow, DeviceRow
+from app.db.models import AlertRow, DeviceRow, UserRow
+from app.security import create_access_token, hash_password
 from scripts.seed_demo_alerts import DEMO_MESSAGES, manage_demo_alerts
 
 
@@ -166,12 +167,26 @@ def test_seeded_join_group_having_latest_and_traced_endpoint(demo_database, monk
 	seeded = manage_demo_alerts(path, backups, device_ids=TARGETS)
 	monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
 	monkeypatch.setattr(main, "engine", engine)
+	admin_username = "demo-analytics-admin"
+	admin_password_hash = hash_password("demo-analytics-password")
+	with Session(engine) as session:
+		session.add(UserRow(
+			username=admin_username,
+			hashed_password=admin_password_hash,
+			role="admin",
+		))
+		session.commit()
 	statements = []
 
 	def record_query(connection, cursor, statement, parameters, context, executemany):
 		statements.append(statement)
 
-	with TestClient(main.app) as client:
+	with TestClient(
+		main.app,
+		headers={
+			"Authorization": f"Bearer {create_access_token(admin_username, admin_password_hash)}",
+		},
+	) as client:
 		event.listen(engine, "before_cursor_execute", record_query)
 		try:
 			response = client.get(

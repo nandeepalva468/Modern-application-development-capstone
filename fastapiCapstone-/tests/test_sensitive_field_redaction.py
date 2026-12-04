@@ -118,10 +118,14 @@ def test_all_sensitive_field_names_redacted(capsys):
 	logger.info(
 		"test_all_sensitive",
 		password="pwd123",
+		hashed_password="argon2id-hash",
 		token="tok456",
+		access_token="access-token-value",
+		refresh_token="refresh-token-value",
 		api_key="key789",
 		authorization="Bearer xyz",
 		secret="secret-value",
+		jwt_secret_key="signing-key",
 		device_id="TEST-DEV",  # Safe field
 	)
 	
@@ -134,10 +138,14 @@ def test_all_sensitive_field_names_redacted(capsys):
 	
 	# All sensitive fields should be redacted
 	assert log_obj.get("password") == "***"
+	assert log_obj.get("hashed_password") == "***"
 	assert log_obj.get("token") == "***"
+	assert log_obj.get("access_token") == "***"
+	assert log_obj.get("refresh_token") == "***"
 	assert log_obj.get("api_key") == "***"
 	assert log_obj.get("authorization") == "***"
 	assert log_obj.get("secret") == "***"
+	assert log_obj.get("jwt_secret_key") == "***"
 	
 	# Safe field should be preserved
 	assert log_obj.get("device_id") == "TEST-DEV"

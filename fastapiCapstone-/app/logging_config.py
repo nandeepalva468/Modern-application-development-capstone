@@ -5,7 +5,17 @@ from typing import Any
 import structlog
 
 
-SENSITIVE_FIELD_NAMES = {"password", "token", "api_key", "authorization", "secret"}
+SENSITIVE_FIELD_NAMES = {
+	"password",
+	"hashed_password",
+	"token",
+	"access_token",
+	"refresh_token",
+	"api_key",
+	"authorization",
+	"secret",
+	"jwt_secret_key",
+}
 REDACTED_VALUE = "***"
 
 

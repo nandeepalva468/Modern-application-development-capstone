@@ -52,9 +52,71 @@
   display: flex;
   align-items: center;
   gap: 9px;
+  margin-left: auto;
+  margin-right: 25px;
   color: #66737f;
   font-size: 13px;
   font-weight: 500;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.profile-identity {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-identity strong {
+  max-width: 150px;
+  overflow: hidden;
+  color: #25333d;
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-badge {
+  padding: 4px 7px;
+  color: #526578;
+  background: #edf2f6;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.role-badge-admin {
+  color: #155e9b;
+  background: #e7f3ff;
+}
+
+.logout-button {
+  min-height: 34px;
+  padding: 0 11px;
+  color: #52616c;
+  background: #fff;
+  border: 1px solid #dce4e8;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.logout-button:hover {
+  color: #173c60;
+  background: #f5f9fc;
+  border-color: #c8d8e5;
+}
+
+.logout-button:focus-visible {
+  outline: 3px solid #95d8c8;
+  outline-offset: 2px;
 }
 
 .connection-dot,
@@ -348,6 +410,16 @@ h3 {
   column-gap: 18px;
 }
 
+.inventory-column-labels-admin,
+.device-row-admin {
+  grid-template-columns:
+    minmax(180px, 1.4fr)
+    minmax(100px, 0.75fr)
+    minmax(130px, 1fr)
+    minmax(90px, 0.65fr)
+    minmax(105px, 0.75fr);
+}
+
 .inventory-column-labels {
   min-height: 39px;
   padding: 0 22px;
@@ -461,6 +533,25 @@ h3 {
 .device-status .status-dot {
   width: 6px;
   height: 6px;
+}
+
+.status-action {
+  min-height: 34px;
+  padding: 0 9px;
+  color: #315d7e;
+  border-color: #d7e3ec;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.status-action:hover:not(:disabled) {
+  color: #174e7a;
+  background: #f0f7fc;
+  border-color: #b8d3e6;
+}
+
+.status-action:disabled {
+  opacity: 0.65;
 }
 
 .status-online {
@@ -800,6 +891,18 @@ h3 {
     padding: 0 19px;
   }
 
+  .topbar-caption {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 9px;
+  }
+
+  .profile-identity strong {
+    max-width: 100px;
+  }
+
   .dashboard {
     width: calc(100% - 32px);
     padding-top: 34px;
@@ -877,14 +980,49 @@ h3 {
     text-align: right;
   }
 
+  .device-row-admin .status-action {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: end;
+  }
+
   .registration-dialog {
     padding: 22px 19px 19px;
   }
 }
 
 @media (max-width: 440px) {
-  .topbar-caption {
+  .topbar {
+    min-height: 64px;
+    height: auto;
+    padding: 10px 13px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .topbar-actions {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .profile-identity {
+    gap: 5px;
+  }
+
+  .profile-identity strong {
+    max-width: 66px;
     font-size: 11px;
+  }
+
+  .role-badge {
+    padding: 4px 5px;
+    font-size: 8px;
+  }
+
+  .logout-button {
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 10px;
   }
 
   .dashboard {

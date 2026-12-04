@@ -1,3 +1,13 @@
+import { apiClient } from './apiClient'
+import type {
+  CreatedUser,
+  LoginRequest,
+  ManagedUser,
+  TokenResponse,
+  UserProfile,
+  UserRole,
+} from './auth'
+
 export type DeviceType = 'router' | 'switch' | 'server'
 export type DeviceStatus = 'online' | 'offline'
 
@@ -62,111 +72,122 @@ export interface DeviceFilters {
   device_type?: DeviceType
 }
 
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
-).replace(/\/+$/, '')
-
-export class ApiError extends Error {
-  readonly status: number
-
-  constructor(
-    message: string,
-    status: number,
-  ) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-  }
+export function loginRequest(credentials: LoginRequest): Promise<TokenResponse> {
+  return apiClient.request<TokenResponse>(
+    '/auth/login',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credentials),
+    },
+    { authenticated: false },
+  )
 }
 
-function describeError(payload: unknown, status: number): string {
-  if (typeof payload === 'object' && payload !== null && 'detail' in payload) {
-    const detail = payload.detail
-    if (typeof detail === 'string') {
-      return detail
-    }
-
-    if (Array.isArray(detail)) {
-      const messages = detail.flatMap((entry: unknown) => {
-        if (
-          typeof entry !== 'object' ||
-          entry === null ||
-          !('msg' in entry) ||
-          typeof entry.msg !== 'string'
-        ) {
-          return []
-        }
-
-        const location =
-          'loc' in entry && Array.isArray(entry.loc)
-            ? entry.loc.slice(1).map(String).join(' → ')
-            : ''
-        return [location ? `${location}: ${entry.msg}` : entry.msg]
-      })
-
-      if (messages.length > 0) {
-        return messages.join('; ')
-      }
-    }
-  }
-
-  return `The API request failed (HTTP ${status}). Please try again.`
+export function getCurrentUser(): Promise<UserProfile> {
+  return apiClient.request<UserProfile>('/auth/me')
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, init)
-  } catch (error) {
-    if (error instanceof TypeError) {
-      throw new ApiError(
-        `Could not connect to NetPulse at ${API_BASE_URL}. Check that the backend is running.`,
-        0,
-      )
-    }
-    throw error
-  }
-
-  if (!response.ok) {
-    let payload: unknown
-    try {
-      payload = await response.json()
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) {
-        throw error
-      }
-      throw new ApiError(
-        `The API returned an error (HTTP ${response.status}). Please try again.`,
-        response.status,
-      )
-    }
-    throw new ApiError(describeError(payload, response.status), response.status)
-  }
-
-  return response.json() as Promise<T>
+export function getUsers(signal?: AbortSignal): Promise<ManagedUser[]> {
+  return apiClient.request<ManagedUser[]>('/users', {}, { signal })
 }
 
-export function getDevices(filters: DeviceFilters = {}): Promise<Device[]> {
+export function createUser(
+  username: string,
+  role: UserRole,
+  signal?: AbortSignal,
+): Promise<CreatedUser> {
+  return apiClient.request<CreatedUser>(
+    '/users',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, role }),
+    },
+    { signal },
+  )
+}
+
+export function updateUserRole(
+  userId: number,
+  role: UserRole,
+  signal?: AbortSignal,
+): Promise<ManagedUser> {
+  return apiClient.request<ManagedUser>(
+    `/users/${userId}/role`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role }),
+    },
+    { signal },
+  )
+}
+
+export function deleteUser(
+  userId: number,
+  signal?: AbortSignal,
+): Promise<{ detail: string }> {
+  return apiClient.request<{ detail: string }>(
+    `/users/${userId}`,
+    { method: 'DELETE' },
+    { signal },
+  )
+}
+
+export function getDevices(
+  filters: DeviceFilters = {},
+  signal?: AbortSignal,
+): Promise<Device[]> {
   const params = new URLSearchParams()
   if (filters.search) params.set('search', filters.search)
   if (filters.status) params.set('status', filters.status)
   if (filters.device_type) params.set('device_type', filters.device_type)
   const query = params.toString()
-  return request<Device[]>(`/devices${query ? `?${query}` : ''}`)
+  return apiClient.request<Device[]>(
+    `/devices${query ? `?${query}` : ''}`,
+    {},
+    { signal },
+  )
 }
 
-export function getDeviceSummary(): Promise<DeviceSummary> {
-  return request<DeviceSummary>('/devices/summary')
+export function getDeviceSummary(signal?: AbortSignal): Promise<DeviceSummary> {
+  return apiClient.request<DeviceSummary>('/devices/summary', {}, { signal })
 }
 
-export function getDeviceAnalytics(): Promise<DeviceAnalytics> {
-  return request<DeviceAnalytics>('/analytics/devices')
+export function getDeviceAnalytics(signal?: AbortSignal): Promise<DeviceAnalytics> {
+  return apiClient.request<DeviceAnalytics>('/analytics/devices', {}, { signal })
 }
 
-export function createDevice(payload: CreateDevicePayload): Promise<Device> {
-  return request<Device>('/devices', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
+export function createDevice(
+  payload: CreateDevicePayload,
+  signal?: AbortSignal,
+): Promise<Device> {
+  return apiClient.request<Device>(
+    '/devices',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    { signal },
+  )
 }
+
+export function updateDeviceStatus(
+  deviceId: string,
+  status: DeviceStatus,
+  signal?: AbortSignal,
+): Promise<Device> {
+  return apiClient.request<Device>(
+    `/devices/${encodeURIComponent(deviceId)}/status`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    },
+    { signal },
+  )
+}
+
+export { ApiError } from './apiClient'

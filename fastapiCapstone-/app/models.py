@@ -24,8 +24,12 @@ class DeviceCreate(BaseModel):
 		}
 	)
 
-	device_id: str
-	name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+	device_id: Annotated[
+		str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
+	]
+	name: Annotated[
+		str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+	]
 	device_type: DeviceType
 	ip_address: IPv4Address
 	status: DeviceStatus = "online"

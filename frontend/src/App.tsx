@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ApiError,
@@ -6,8 +6,13 @@ import {
   createDevice,
   getDeviceSummary,
   getDevices,
+  updateDeviceStatus,
 } from './api'
+import { AuthProvider } from './AuthProvider'
+import { useAuth } from './authContext'
 import AnalyticsPanels from './AnalyticsPanels'
+import LoginPage from './LoginPage'
+import UserManagement from './UserManagement'
 import type {
   CreateDevicePayload,
   Device,
@@ -15,6 +20,7 @@ import type {
   DeviceSummary,
   DeviceType,
 } from './api'
+import type { UserProfile } from './auth'
 import './App.css'
 
 type RegistrationForm = Omit<CreateDevicePayload, 'device_type'> & {
@@ -37,8 +43,11 @@ const EMPTY_SUMMARY: DeviceSummary = {
   device_types: [],
 }
 
-async function loadDashboardData(filters: DeviceFilters): Promise<[Device[], DeviceSummary]> {
-  return Promise.all([getDevices(filters), getDeviceSummary()])
+async function loadDashboardData(
+  filters: DeviceFilters,
+  signal: AbortSignal,
+): Promise<[Device[], DeviceSummary]> {
+  return Promise.all([getDevices(filters, signal), getDeviceSummary(signal)])
 }
 
 function isValidIPv4(value: string): boolean {
@@ -58,6 +67,10 @@ function isValidIPv4(value: string): boolean {
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.status === 403) {
+      return "You don't have permission to perform this action."
+    }
+
     if (error.status === 409) {
       return `${error.message}. Use a different device ID.`
     }
@@ -86,6 +99,52 @@ function DeviceGlyph() {
 }
 
 function App() {
+  return (
+    <AuthProvider>
+      <AuthenticatedApp />
+    </AuthProvider>
+  )
+}
+
+function AuthenticatedApp() {
+  const { user, login, logout } = useAuth()
+  const [showUsers, setShowUsers] = useState(false)
+
+  if (!user) {
+    return <LoginPage onLogin={login} />
+  }
+
+  function handleLogout() {
+    setShowUsers(false)
+    logout()
+  }
+
+  if (showUsers && user.role === 'admin') {
+    return (
+      <UserManagement
+        user={user}
+        onBack={() => setShowUsers(false)}
+        onLogout={handleLogout}
+      />
+    )
+  }
+  return (
+    <Dashboard
+      key={user.username}
+      user={user}
+      onLogout={handleLogout}
+      onManageUsers={() => setShowUsers(true)}
+    />
+  )
+}
+
+interface DashboardProps {
+  user: UserProfile
+  onLogout: () => void
+  onManageUsers: () => void
+}
+
+function Dashboard({ user, onLogout, onManageUsers }: DashboardProps) {
   const [devices, setDevices] = useState<Device[]>([])
   const [summary, setSummary] = useState<DeviceSummary>(EMPTY_SUMMARY)
   const [isLoading, setIsLoading] = useState(true)
@@ -98,6 +157,10 @@ function App() {
   const [fieldErrors, setFieldErrors] = useState<FormErrors>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [deviceActionError, setDeviceActionError] = useState<string | null>(null)
+  const [updatingDeviceId, setUpdatingDeviceId] = useState<string | null>(null)
+  const writeControllers = useRef(new Set<AbortController>())
+  const canManageDevices = user.role === 'admin'
   const hasFilters = Boolean(filters.search || filters.status || filters.device_type)
 
   const closeForm = useCallback(() => {
@@ -124,7 +187,8 @@ function App() {
 
   useEffect(() => {
     let active = true
-    void loadDashboardData(filters)
+    const controller = new AbortController()
+    void loadDashboardData(filters, controller.signal)
       .then(([nextDevices, nextSummary]) => {
         if (active) {
           setDevices(nextDevices)
@@ -144,8 +208,16 @@ function App() {
 
     return () => {
       active = false
+      controller.abort()
     }
   }, [filters, refreshVersion])
+
+  useEffect(() => () => {
+    for (const controller of writeControllers.current) {
+      controller.abort()
+    }
+    writeControllers.current.clear()
+  }, [])
 
   useEffect(() => {
     if (!isFormOpen) {
@@ -216,17 +288,54 @@ function App() {
     }
 
     setIsSubmitting(true)
+    const controller = new AbortController()
+    writeControllers.current.add(controller)
     try {
-      const registered = await createDevice(payload)
+      const registered = await createDevice(payload, controller.signal)
+      if (controller.signal.aborted) {
+        return
+      }
       setSuccessMessage(`${registered.name} was added to your inventory.`)
       setIsFormOpen(false)
       setForm({ ...EMPTY_FORM })
       setFieldErrors({})
       refreshDashboard()
     } catch (error) {
-      setSubmitError(getErrorMessage(error))
+      if (!controller.signal.aborted) {
+        setSubmitError(getErrorMessage(error))
+      }
     } finally {
-      setIsSubmitting(false)
+      writeControllers.current.delete(controller)
+      if (!controller.signal.aborted) {
+        setIsSubmitting(false)
+      }
+    }
+  }
+
+  async function handleStatusToggle(device: Device) {
+    const status = device.status === 'online' ? 'offline' : 'online'
+    const controller = new AbortController()
+    writeControllers.current.add(controller)
+    setUpdatingDeviceId(device.device_id)
+    setDeviceActionError(null)
+    setSuccessMessage(null)
+
+    try {
+      await updateDeviceStatus(device.device_id, status, controller.signal)
+      if (controller.signal.aborted) {
+        return
+      }
+      setSuccessMessage(`${device.name} is now ${status}.`)
+      refreshDashboard()
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setDeviceActionError(getErrorMessage(error))
+      }
+    } finally {
+      writeControllers.current.delete(controller)
+      if (!controller.signal.aborted) {
+        setUpdatingDeviceId(null)
+      }
     }
   }
 
@@ -245,6 +354,20 @@ function App() {
           <span className="connection-dot" aria-hidden="true" />
           Device management
         </div>
+        <div className="topbar-actions">
+          {canManageDevices && (
+            <button className="logout-button" onClick={onManageUsers}>
+              Manage users
+            </button>
+          )}
+          <div className="profile-identity">
+            <strong title={user.username}>{user.username}</strong>
+            <span className={`role-badge role-badge-${user.role}`}>{user.role}</span>
+          </div>
+          <button className="logout-button" onClick={onLogout}>
+            Log out
+          </button>
+        </div>
       </header>
 
       <main className="dashboard">
@@ -256,10 +379,12 @@ function App() {
               Keep track of every device connected to your network.
             </p>
           </div>
-          <button className="button button-primary add-device-button" onClick={openForm}>
-            <span aria-hidden="true">+</span>
-            Add device
-          </button>
+          {canManageDevices && (
+            <button className="button button-primary add-device-button" onClick={openForm}>
+              <span aria-hidden="true">+</span>
+              Add device
+            </button>
+          )}
         </section>
 
         {successMessage && (
@@ -284,6 +409,19 @@ function App() {
               onClick={refreshDashboard}
             >
               Retry
+            </button>
+          </div>
+        )}
+
+        {deviceActionError && (
+          <div className="feedback feedback-error" role="alert">
+            <span>{deviceActionError}</span>
+            <button
+              className="feedback-dismiss"
+              onClick={() => setDeviceActionError(null)}
+              aria-label="Dismiss permission message"
+            >
+              ×
             </button>
           </div>
         )}
@@ -384,11 +522,15 @@ function App() {
             </button>
           </div>
 
-          <div className="inventory-column-labels" aria-hidden="true">
+          <div
+            className={`inventory-column-labels${canManageDevices ? ' inventory-column-labels-admin' : ''}`}
+            aria-hidden="true"
+          >
             <span>DEVICE</span>
             <span>TYPE</span>
             <span>IP ADDRESS</span>
             <span>STATUS</span>
+            {canManageDevices && <span>ACTION</span>}
           </div>
 
           {isLoading ? (
@@ -409,19 +551,30 @@ function App() {
               <p>
                 {hasFilters
                   ? 'Try another search or clear your filters to see all devices.'
-                  : 'Add your first device to start building your inventory.'}
+                  : canManageDevices
+                    ? 'Add your first device to start building your inventory.'
+                    : 'Ask a NetPulse administrator to add devices to the inventory.'}
               </p>
-              <button
-                className="button button-secondary"
-                onClick={hasFilters ? () => updateFilters({}) : openForm}
-              >
-                {hasFilters ? 'Clear filters' : 'Add your first device'}
-              </button>
+              {(hasFilters || canManageDevices) && (
+                <button
+                  className="button button-secondary"
+                  onClick={hasFilters ? () => updateFilters({}) : openForm}
+                >
+                  {hasFilters ? 'Clear filters' : 'Add your first device'}
+                </button>
+              )}
             </div>
           ) : (
             <div className="device-list">
               {devices.map((device) => (
-                <DeviceRow key={device.device_id} device={device} />
+                <DeviceRow
+                  key={device.device_id}
+                  device={device}
+                  canManage={canManageDevices}
+                  isUpdating={updatingDeviceId === device.device_id}
+                  isBusy={updatingDeviceId !== null}
+                  onStatusToggle={handleStatusToggle}
+                />
               ))}
             </div>
           )}
@@ -627,9 +780,23 @@ function SummaryCard({ label, value, tone, icon }: SummaryCardProps) {
   )
 }
 
-function DeviceRow({ device }: { device: Device }) {
+interface DeviceRowProps {
+  device: Device
+  canManage: boolean
+  isUpdating: boolean
+  isBusy: boolean
+  onStatusToggle: (device: Device) => void
+}
+
+function DeviceRow({
+  device,
+  canManage,
+  isUpdating,
+  isBusy,
+  onStatusToggle,
+}: DeviceRowProps) {
   return (
-    <article className="device-row">
+    <article className={`device-row${canManage ? ' device-row-admin' : ''}`}>
       <div className="device-name-cell">
         <span className="device-row-icon">
           <DeviceGlyph />
@@ -648,6 +815,17 @@ function DeviceRow({ device }: { device: Device }) {
         <span className="status-dot" />
         {device.status}
       </span>
+      {canManage && (
+        <button
+          className="button button-subtle status-action"
+          type="button"
+          onClick={() => onStatusToggle(device)}
+          disabled={isBusy}
+          aria-label={`${device.status === 'online' ? 'Set offline' : 'Set online'} ${device.name}`}
+        >
+          {isUpdating ? 'Updating…' : device.status === 'online' ? 'Set offline' : 'Set online'}
+        </button>
+      )}
     </article>
   )
 }

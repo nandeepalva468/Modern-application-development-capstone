@@ -12,8 +12,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import Base, get_session
-from app.db.models import DeviceRow
+from app.db.models import DeviceRow, UserRow
 from app.main import app
+from app.security import create_access_token, hash_password
+
+
+_TEST_ADMIN_USERNAME = "integration-admin"
+_TEST_ADMIN_PASSWORD_HASH = hash_password("integration-test-password")
 
 
 @pytest.fixture
@@ -28,6 +33,13 @@ def temp_db():
         )
         Base.metadata.create_all(engine)
         SessionLocal = sessionmaker(bind=engine)
+        with SessionLocal() as session:
+            session.add(UserRow(
+                username=_TEST_ADMIN_USERNAME,
+                hashed_password=_TEST_ADMIN_PASSWORD_HASH,
+                role="admin",
+            ))
+            session.commit()
 
         def override_get_session():
             session = SessionLocal()
@@ -48,7 +60,11 @@ def temp_db():
 @pytest.fixture
 def client(temp_db):
     """Create TestClient with temporary database."""
-    return TestClient(app)
+    token = create_access_token(_TEST_ADMIN_USERNAME, _TEST_ADMIN_PASSWORD_HASH)
+    return TestClient(
+        app,
+        headers={"Authorization": f"Bearer {token}"},
+    )
 
 
 def parse_logs_from_caplog(caplog_records):

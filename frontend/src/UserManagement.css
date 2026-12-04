@@ -1,0 +1,143 @@
+.users-page {
+  max-width: 1000px;
+}
+
+.users-back {
+  margin-bottom: 24px;
+}
+
+.users-card,
+.users-password {
+  margin-bottom: 20px;
+  padding: 22px;
+  background: #fff;
+  border: 1px solid #e8edf1;
+  border-radius: 12px;
+  box-shadow: 0 2px 5px #192b3a06;
+}
+
+.users-card h2,
+.users-password h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.users-create-form {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 14px;
+}
+
+.users-password {
+  color: #155246;
+  background: #eef9f5;
+  border-color: #bce2d4;
+}
+
+.users-password p {
+  margin: 10px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.users-password-value {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  display: block;
+  color: #193d36;
+  background: #fff;
+  border: 1px solid #cce8de;
+  border-radius: 7px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.users-list-message {
+  padding: 22px 0 0;
+  color: #6c7983;
+  font-size: 13px;
+}
+
+.users-table-wrap {
+  margin-top: 20px;
+  overflow-x: auto;
+}
+
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+}
+
+.users-table th,
+.users-table td {
+  padding: 12px;
+  border-bottom: 1px solid #edf0f2;
+  overflow-wrap: anywhere;
+}
+
+.users-table thead th {
+  color: #7a8791;
+  background: #fafbfc;
+  font-size: 10px;
+}
+
+.users-table tbody th {
+  color: #33414b;
+}
+
+.users-table select {
+  min-height: 36px;
+  padding: 0 10px;
+  color: #33414b;
+  background: #fff;
+  border: 1px solid #dce4e8;
+  border-radius: 7px;
+}
+
+.users-table select:focus-visible {
+  outline: 3px solid #95d8c8;
+  outline-offset: 2px;
+}
+
+.users-table select:disabled {
+  color: #78868d;
+  background: #f5f7f8;
+}
+
+.users-delete-button {
+  min-height: 36px;
+  padding: 0 11px;
+  color: #a53d33;
+  background: #fff;
+  border-color: #e9c9c4;
+  font-size: 11px;
+}
+
+.users-delete-button:hover:not(:disabled) {
+  background: #fff2f0;
+  border-color: #d99b92;
+}
+
+.users-delete-button:disabled {
+  color: #9da6ac;
+  border-color: #e5eaed;
+}
+
+@media (max-width: 720px) {
+  .users-card,
+  .users-password {
+    padding: 17px;
+  }
+
+  .users-create-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .users-create-form .button {
+    justify-self: start;
+  }
+}

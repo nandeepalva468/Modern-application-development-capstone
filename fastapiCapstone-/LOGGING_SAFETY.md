@@ -12,10 +12,14 @@ The structlog redaction processor automatically masks values for sensitive field
 
 The following field names are automatically redacted with the value `"***"`:
 - `password`
+- `hashed_password`
 - `token`
+- `access_token`
+- `refresh_token`
 - `api_key`
 - `authorization`
 - `secret`
+- `jwt_secret_key`
 
 Field name matching is **case-insensitive**, so `PASSWORD`, `Password`, `password`, and `PaSsWoRd` are all redacted.
 
@@ -55,7 +59,10 @@ Redaction performs exact matching on field names only. Similar field names are *
 - ✅ `api_key` → Redacted
 - ❌ `api_version` → Not redacted
 - ✅ `password` → Redacted
+- ✅ `hashed_password` → Redacted
 - ❌ `password_hash` → Not redacted
+- ✅ `access_token` → Redacted
+- ✅ `refresh_token` → Redacted
 - ✅ `authorization` → Redacted
 - ❌ `auth_token` → Not redacted (but would be redacted if field name was just `token`)
 

@@ -1,51 +1,49 @@
-# Device API
+# NetPulse
 
-A small modular FastAPI service for registering and managing network devices. Routes handle HTTP requests, the service layer applies device rules, the repository keeps data in memory, and the events module creates alerts when a device goes offline.
+NetPulse is a Hands-on 7 application with a FastAPI/SQLite backend and a React
+dashboard. The backend is in [`fastapiCapstone-`](./fastapiCapstone-/README.md);
+the frontend is in [`frontend`](./frontend/).
 
-Device and alert data is stored only in process memory and shared across requests while the application is running. Restarting the server clears all registered devices and alerts; no database or persistent storage is used.
-
-## Setup
-
-From the project root, create and activate a virtual environment, then install the dependencies:
+## Backend
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+cd fastapiCapstone-
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+python -m uvicorn app.main:app --reload
 ```
 
-## Run
+The API is available at <http://127.0.0.1:8000>, with interactive documentation
+at <http://127.0.0.1:8000/docs>. SQLite creates `netpulse.db` in the backend
+directory and persists devices and alerts.
 
-Start the development server from the project root:
-
-```bash
-uvicorn app.main:app --reload
-```
-
-Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for the interactive Swagger UI. The generated OpenAPI document is at [http://127.0.0.1:8000/openapi.json](http://127.0.0.1:8000/openapi.json).
-
-Run the standalone asynchronous probe timing demo from the project root (no database or API server required):
-
-```bash
-python -m examples.async_probe_demo
-```
-
-## Endpoints
-
-- `POST /devices` registers a device and returns `201`.
-- `GET /devices` lists registered devices.
-- `GET /devices/summary` returns device totals, status counts, and sorted unique device types.
-- `GET /devices/{device_id}` retrieves a device.
-- `PATCH /devices/{device_id}/status` updates a device to `online` or `offline`.
-- `GET /alerts` lists offline alerts. An alert is created when an existing device changes from `online` to `offline`.
-- `GET /health` returns `{"status":"ok"}`.
-
-Device types are `router`, `switch`, or `server`; IP addresses must be IPv4. Status defaults to `online` when omitted during registration.
-
-## Tests
-
-Run the service tests from the project root:
+Run the backend tests from `fastapiCapstone-`:
 
 ```bash
 python -m pytest -q
 ```
+
+## Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The production build and TypeScript check run together with:
+
+```bash
+npm run build
+```
+
+## Authentication
+
+The backend issues 30-minute HS256 bearer tokens. Data routes require an active
+user; viewers can read and admins can register devices or change device status.
+No users are seeded or created automatically, and the React application is
+unchanged. A strong random local signing key is written to the ignored backend
+`.env` file when one is not configured.
+See [`fastapiCapstone-/SECURITY_ASSESSMENT.md`](./fastapiCapstone-/SECURITY_ASSESSMENT.md)
+for the scoped security review.
